@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>하도급 실정보고 자동화 시스템</title>
+<style>
+  :root{--line:#c9d1d9;--bg:#f5f7fa;--head:#1f3a5f;--accent:#0b5ed7;--ok:#0a7d32;--warn:#b02a37;--muted:#6c757d;}
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:'Malgun Gothic','맑은 고딕',sans-serif;background:var(--bg);color:#212529;font-size:13px;}
+  header{background:var(--head);color:#fff;padding:14px 22px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+  header h1{margin:0;font-size:18px;}
+  header .sub{font-size:12px;opacity:.85;}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;padding:12px 22px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;}
+  button{cursor:pointer;border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:6px;font-size:13px;font-weight:600;}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);}
+  button.ok{background:var(--ok);color:#fff;border-color:var(--ok);}
+  button.warn{background:var(--warn);color:#fff;border-color:var(--warn);}
+  button:hover{filter:brightness(0.95);}
+  .tabs{display:flex;gap:4px;padding:10px 22px 0;background:#fff;flex-wrap:wrap;}
+  .tab{padding:10px 18px;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;background:#eef1f5;cursor:pointer;font-weight:600;color:#495057;}
+  .tab.active{background:#fff;color:var(--head);border-top:3px solid var(--accent);}
+  main{padding:0 22px 60px;}
+  .panel{display:none;background:#fff;border:1px solid var(--line);border-top:none;padding:18px;border-radius:0 0 8px 8px;}
+  .panel.active{display:block;}
+  h2{font-size:15px;color:var(--head);border-left:5px solid var(--accent);padding-left:10px;margin:0 0 12px;}
+  h3{font-size:13px;color:var(--head);margin:18px 0 8px;}
+  table{width:100%;border-collapse:collapse;font-size:12px;background:#fff;}
+  th,td{border:1px solid var(--line);padding:5px 6px;text-align:center;vertical-align:middle;}
+  th{background:#e9eef5;font-weight:700;color:#1f3a5f;}
+  td.left{text-align:left;}
+  input,select,textarea{width:100%;border:1px solid transparent;background:transparent;font:inherit;padding:3px;text-align:inherit;}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);background:#fffef2;border-radius:3px;}
+  input.num,td.num input{text-align:right;}
+  textarea{resize:vertical;min-height:38px;}
+  .btn-del{background:#fbe9eb;color:var(--warn);border-color:#f1b0b7;padding:3px 8px;font-size:11px;border-radius:4px;}
+  .btn-add{background:#e7f1ff;color:var(--accent);border-color:#b6d0f7;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  .card{border:1px solid var(--line);border-radius:8px;padding:14px;background:#fbfcfe;}
+  .card h3{margin-top:0;}
+  .kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;align-items:center;}
+  .kv label{color:var(--muted);font-weight:600;text-align:right;}
+  .total-row td{background:#fff8e1;font-weight:800;}
+  .check-ok{color:var(--ok);font-weight:800;}
+  .check-bad{color:var(--warn);font-weight:800;}
+  .hint{font-size:11px;color:var(--muted);margin:6px 0 12px;line-height:1.5;}
+  .tag-sub{background:#fff3cd;color:#8a6d00;padding:1px 6px;border-radius:8px;font-size:10px;font-weight:700;}
+  .tag-dog{background:#e6f4ea;color:var(--ok);padding:1px 6px;border-radius:8px;font-size:10px;font-weight:700;}
+  .mismatch{background:#fbe9eb !important;}
+  @media print{
+    header,.toolbar,.tabs,.no-print{display:none !important;}
+    body{background:#fff;font-size:11px;}
+    main{padding:0;}
+    .panel{display:none !important;border:none;padding:0;}
+    .panel.print-target{display:block !important;}
+    table{font-size:10px;} th,td{padding:3px 4px;}
+    @page{size:A4 landscape;margin:10mm;}
+    .page-break{page-break-before:always;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>하도급 실정보고 자동화 시스템</h1>
+    <div class="sub">수량은 하도급 자료 참고 · 단가는 도급계약단가 적용 → 하도급 실정보고 증감대비표 자동 생성</div>
+  </div>
+  <div class="sub" id="saveState">● 자동저장 대기</div>
+</header>
+
+<div class="toolbar no-print">
+  <button class="primary" onclick="generateAll()">▶ 자료 생성</button>
+  <button class="ok" onclick="printCurrent()">🖨 현재 탭 인쇄/PDF</button>
+  <button class="ok" onclick="printAll()">🖨 전체 인쇄/PDF</button>
+  <button onclick="exportJSON()">💾 백업(JSON)</button>
+  <button onclick="document.getElementById('fileImport').click()">📂 불러오기</button>
+  <input type="file" id="fileImport" accept=".json" style="display:none" onchange="importJSON(event)">
+  <button class="warn" onclick="resetAll()">🗑 초기화</button>
+</div>
+
+<div class="tabs no-print">
+  <div class="tab active" data-tab="tab-basic">① 기본정보</div>
+  <div class="tab" data-tab="tab-contract">② 도급계약단가 마스터</div>
+  <div class="tab" data-tab="tab-reason">③ 사유서</div>
+  <div class="tab" data-tab="tab-qty">④ 하도급 물량(수량만 참고)</div>
+  <div class="tab" data-tab="tab-new">⑤ 신규단가(현단가)</div>
+  <div class="tab" data-tab="tab-compare">⑥ 공사비증감대비표</div>
+  <div class="tab" data-tab="tab-summary">⑦ 원가계산서 요약</div>
+  <div class="tab" data-tab="tab-print">⑧ 출력물</div>
+</div>
+
+<main>
+
+<!-- ① 기본정보 -->
+<section id="tab-basic" class="panel active">
+  <h2>기본정보</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>공사 정보</h3>
+      <div class="kv">
+        <label>공사명</label><input id="pname" value="동북선 도시철도 민간투자사업(4공구)">
+        <label>공구/공종</label><input id="pkg" value="4공구 / 건축">
+        <label>회차</label><input id="round" value="제21회">
+        <label>기준일</label><input type="date" id="baseDate">
+        <label>작성자</label><input id="author">
+        <label>검토자</label><input id="reviewer">
+        <label>하도급사</label><input id="subName" placeholder="하도급 업체명">
+      </div>
+    </div>
+    <div class="card">
+      <h3>물가변동지수 (신규단가 환산용)</h3>
+      <div class="hint">신규단가만 2007년 기준단가로 환산. <b>환산단가 = 현단가 ÷ 지수</b></div>
+      <div class="kv">
+        <label>기준연도</label><input id="idxBaseYear" value="2007">
+        <label>적용 지수</label><input type="number" step="0.0001" id="idxFactor" value="1.85" class="num">
+        <label>지수 근거</label><input id="idxNote">
+      </div>
+    </div>
+  </div>
+  <h2 style="margin-top:22px;">실정보고 개요</h2>
+  <textarea id="overview" rows="4" placeholder="예) 종합관리동 청소용역실 마감 누락분 추가, 판넬 히팅 온수→온돌 변경"></textarea>
+</section>
+
+<!-- ② 도급계약단가 마스터 -->
+<section id="tab-contract" class="panel">
+  <h2>도급계약단가 마스터 (첫 번째 자료 기준)</h2>
+  <div class="hint">
+    기존 도급 <b>건축_기성내역서</b>의 항목명·규격·단위·계약단가를 그대로 입력하세요.
+    하도급 단가와 무관하게 <b>이 단가가 증감대비표에 적용</b>됩니다.
+    <br>항목 매칭 키: <b>항목명 + 규격</b> (동일 항목명이 규격별로 다를 수 있으므로 규격 포함)
+  </div>
+  <table id="tbl-contract">
+    <thead>
+      <tr>
+        <th style="width:60px">코드</th>
+        <th style="width:200px">항목명</th>
+        <th style="width:180px">규격</th>
+        <th style="width:50px">단위</th>
+        <th style="width:110px">도급계약단가</th>
+        <th style="width:80px">도급수량</th>
+        <th style="width:90px">참조(위치)</th>
+        <th style="width:50px">관리</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <div style="margin-top:10px;">
+    <button class="btn-add" onclick="addContract()">+ 도급단가 추가</button>
+    <button class="btn-add" onclick="importContractCSV()">📋 엑셀 붙여넣기로 일괄 추가</button>
+  </div>
+</section>
+
+<!-- ③ 사유서 -->
+<section id="tab-reason" class="panel">
+  <h2>사유서</h2>
+  <div class="hint">변경번호를 키로 ④물량과 연결됩니다. 사유서만 채워도 대비표가 자동 생성됩니다.</div>
+  <table id="tbl-reason">
+    <thead>
+      <tr>
+        <th style="width:80px">변경번호</th>
+        <th style="width:120px">공종(중)</th>
+        <th style="width:160px">항목명</th>
+        <th style="width:110px">변경유형</th>
+        <th style="width:140px">변경 전</th>
+        <th style="width:140px">변경 후</th>
+        <th>변경 사유</th>
+        <th style="width:100px">근거</th>
+        <th style="width:50px">관리</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <div style="margin-top:10px;"><button class="btn-add" onclick="addReason()">+ 변경건 추가</button></div>
+</section>
+
+<!-- ④ 하도급 물량 -->
+<section id="tab-qty" class="panel">
+  <h2>하도급 물량산출 (수량만 참고 / 단가는 도급 적용)</h2>
+  <div class="hint">
+    <span class="tag-sub">하도급단가</span> 는 <b>참고 표시용</b>이며 계산에 사용되지 않습니다.
+    <span class="tag-dog">적용단가</span> = 도급계약단가(②마스터 자동조회) 또는 신규단가(2007환산).
+    <br>항목명·규격을 ②도급마스터와 동일하게 입력하면 자동으로 도급단가가 붙습니다.
+  </div>
+  <table id="tbl-qty">
+    <thead>
+      <tr>
+        <th style="width:75px">변경번호</th>
+        <th style="width:140px">항목명</th>
+        <th style="width:120px">규격</th>
+        <th style="width:45px">단위</th>
+        <th style="width:75px">당초수량</th>
+        <th style="width:85px">하도급단가<br><span class="tag-sub">참고</span></th>
+        <th style="width:75px">증감수량</th>
+        <th style="width:55px">신규<br>단가</th>
+        <th style="width:90px">신규코드</th>
+        <th style="width:90px">도급단가<br><span class="tag-dog">자동</span></th>
+        <th style="width:90px">적용단가</th>
+        <th style="width:100px">증감금액</th>
+        <th style="width:45px">관리</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <div style="margin-top:10px;"><button class="btn-add" onclick="addQty()">+ 물량행 추가</button></div>
+</section>
+
+<!-- ⑤ 신규단가 -->
+<section id="tab-new" class="panel">
+  <h2>신규단가목록 (현단가 → 2007년 환산)</h2>
+  <div class="hint">도급계약단가가 없는 신규 항목(예: 온돌 히팅)만 여기 입력. 지수는 ①기본정보 적용.</div>
+  <table id="tbl-new">
+    <thead>
+      <tr>
+        <th style="width:90px">단가코드</th>
+        <th style="width:160px">항목명</th>
+        <th style="width:130px">규격</th>
+        <th style="width:50px">단위</th>
+        <th style="width:95px">재료비(현)</th>
+        <th style="width:95px">노무비(현)</th>
+        <th style="width:95px">경비(현)</th>
+        <th style="width:100px">합계(현)</th>
+        <th style="width:110px">환산단가(2007)</th>
+        <th style="width:50px">관리</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <div style="margin-top:10px;"><button class="btn-add" onclick="addNew()">+ 신규단가 추가</button></div>
+</section>
+
+<!-- ⑥ 증감대비표 -->
+<section id="tab-compare" class="panel">
+  <h2>하도급 실정보고 공사비 증감대비표 (자동 생성)</h2>
+  <div class="hint">수량 = 하도급 자료 / 단가 = 도급계약단가. <b>당초+증감=변경후</b> 검증 포함.</div>
+  <div id="compareWrap"></div>
+</section>
+
+<!-- ⑦ 요약 -->
+<section id="tab-summary" class="panel">
+  <h2>원가계산서 요약 (공종별 증감)</h2>
+  <div id="summaryWrap"></div>
+</section>
+
+<!-- ⑧ 출력물 -->
+<section id="tab-print" class="panel">
+  <h2>출력물</h2>
+  <div id="printWrap"></div>
+</section>
+
+</main>
+
+<script>
+/* ===================== 상태 ===================== */
+const LS_KEY='siljeong_sub_v2';
+let state={
+  basic:{pname:'',pkg:'',round:'',baseDate:'',author:'',reviewer:'',subName:'',idxBaseYear:'2007',idxFactor:1.85,idxNote:'',overview:''},
+  contracts:[],  // 도급계약단가 마스터
+  reasons:[],    // 사유서
+  qty:[],        // 하도급 물량 (수량만 참고)
+  news:[]        // 신규단가
+};
+
+const n=v=>{const x=Number(String(v??'').replace(/,/g,''));return isFinite(x)?x:0;};
+const fmt=v=>n(v).toLocaleString('ko-KR');
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+/* ===================== 저장/복원 ===================== */
+function save(){
+  syncBasic();
+  localStorage.setItem(LS_KEY,JSON.stringify(state));
+  document.getElementById('saveState').textContent='● 자동저장 '+new Date().toLocaleTimeString('ko-KR');
+}
+function load(){
+  const raw=localStorage.getItem(LS_KEY);
+  if(raw){try{state=Object.assign(state,JSON.parse(raw));}catch(e){}}
+  if(!state.basic.baseDate) state.basic.baseDate=new Date().toISOString().slice(0,10);
+  bindBasic();
+  renderContract(); renderReason(); renderQty(); renderNew();
+  generateAll(true);
+}
+function resetAll(){
+  if(!confirm('모든 데이터를 삭제할까요?'))return;
+  localStorage.removeItem(LS_KEY); location.reload();
+}
+
+/* ===================== 기본정보 ===================== */
+const basicIds=['pname','pkg','round','baseDate','author','reviewer','subName','idxBaseYear','idxFactor','idxNote','overview'];
+function bindBasic(){
+  basicIds.forEach(id=>{
+    const el=document.getElementById(id); if(!el)return;
+    el.value=state.basic[id]??'';
+    el.addEventListener('input',()=>{syncBasic();save();generateAll(true);});
+  });
+}
+function syncBasic(){
+  basicIds.forEach(id=>{
+    const el=document.getElementById(id);
+    if(el) state.basic[id]=(id==='idxFactor')?n(el.value):el.value;
+  });
+}
+
+/* ===================== ② 도급계약단가 마스터 ===================== */
+function renderContract(){
+  const tb=document.querySelector('#tbl-contract tbody'); tb.innerHTML='';
+  state.contracts.forEach((c,i)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td><input value="${esc(c.code)}" data-i="${i}" data-f="code" placeholder="C-01"></td>
+      <td><input value="${esc(c.item)}" data-i="${i}" data-f="item"></td>
+      <td><input value="${esc(c.spec)}" data-i="${i}" data-f="spec"></td>
+      <td><input value="${esc(c.unit)}" data-i="${i}" data-f="unit"></td>
+      <td class="num"><input class="num" value="${c.unitPrice??''}" data-i="${i}" data-f="unitPrice"></td>
+      <td class="num"><input class="num" value="${c.qty??''}" data-i="${i}" data-f="qty"></td>
+      <td><input value="${esc(c.loc)}" data-i="${i}" data-f="loc" placeholder="건축_기성내역서 행"></td>
+      <td><button class="btn-del" onclick="delRow('contracts',${i})">삭제</button></td>`;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll('input').forEach(el=>{
+    el.addEventListener('input',()=>{
+      const i=+el.dataset.i,f=el.dataset.f;
+      state.contracts[i][f]=(['unitPrice','qty'].includes(f))?n(el.value):el.value;
+      save(); renderContract(); renderQty(); generateAll(true);
+    });
+  });
+}
+function addContract(){
+  state.contracts.push({code:'C-'+String(state.contracts.length+1).padStart(2,'0'),item:'',spec:'',unit:'',unitPrice:0,qty:0,loc:''});
+  save(); renderContract(); generateAll(true);
+}
+/* 엑셀 붙여넣기: 항목명\t규격\t단위\t단가\t수량  (줄바꿈) */
+function importContractCSV(){
+  const txt=prompt('엑셀에서 [항목명 / 규격 / 단위 / 도급단가 / 수량] 열을 복사해 붙여넣으세요.\n(탭 구분, 한 줄에 1항목)');
+  if(!txt)return;
+  txt.split(/\r?\n/).forEach(line=>{
+    if(!line.trim())return;
+    const p=line.split('\t');
+    state.contracts.push({code:'C-'+String(state.contracts.length+1).padStart(2,'0'),
+      item:p[0]||'',spec:p[1]||'',unit:p[2]||'',unitPrice:n(p[3]),qty:n(p[4]),loc:'붙여넣기'});
+  });
+  save(); renderContract(); renderQty(); generateAll(true);
+}
+
+/* ===================== ③ 사유서 ===================== */
+const REASON_TYPES=['누락추가','삭제','단가변경','신규','설계변경','물량증감'];
+function renderReason(){
+  const tb=document.querySelector('#tbl-reason tbody'); tb.innerHTML='';
+  state.reasons.forEach((r,i)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td><input value="${esc(r.no)}" data-i="${i}" data-f="no" placeholder="CH-01"></td>
+      <td><input value="${esc(r.work)}" data-i="${i}" data-f="work" placeholder="2.04. 차량기지"></td>
+      <td><input value="${esc(r.item)}" data-i="${i}" data-f="item"></td>
+      <td><select data-i="${i}" data-f="type">${REASON_TYPES.map(t=>`<option ${r.type===t?'selected':''}>${t}</option>`).join('')}</select></td>
+      <td><input value="${esc(r.before)}" data-i="${i}" data-f="before"></td>
+      <td><input value="${esc(r.after)}" data-i="${i}" data-f="after"></td>
+      <td><textarea data-i="${i}" data-f="why">${esc(r.why)}</textarea></td>
+      <td><input value="${esc(r.ref)}" data-i="${i}" data-f="ref"></td>
+      <td><button class="btn-del" onclick="delRow('reasons',${i})">삭제</button></td>`;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll('input,select,textarea').forEach(el=>{
+    el.addEventListener('input',()=>{
+      const i=+el.dataset.i,f=el.dataset.f;
+      state.reasons[i][f]=el.value; save(); generateAll(true);
+    });
+  });
+}
+function addReason(){
+  state.reasons.push({no:'CH-'+String(state.reasons.length+1).padStart(2,'0'),work:'',item:'',type:'누락추가',before:'',after:'',why:'',ref:''});
+  save(); renderReason(); generateAll(true);
+}
+
+/* ===================== ④ 하도급 물량 ===================== */
+function renderQty(){
+  const tb=document.querySelector('#tbl-qty tbody'); tb.innerHTML='';
+  state.qty.forEach((q,i)=>{
+    const dog=findContractUnit(q.item,q.spec);
+    const applied=calcAppliedUnit(q);
+    const amt=Math.round(n(q.qtyDelta)*applied);
+    const missing = q.isNew!=='Y' && dog===null;
+    const tr=document.createElement('tr');
+    if(missing) tr.classList.add('mismatch');
+    tr.innerHTML=`
+      <td><input value="${esc(q.no)}" data-i="${i}" data-f="no"></td>
+      <td><input value="${esc(q.item)}" data-i="${i}" data-f="item"></td>
+      <td><input value="${esc(q.spec)}" data-i="${i}" data-f="spec"></td>
+      <td><input value="${esc(q.unit)}" data-i="${i}" data-f="unit"></td>
+      <td class="num"><input class="num" value="${q.qtyBase??''}" data-i="${i}" data-f="qtyBase"></td>
+      <td class="num"><input class="num" value="${q.subPrice??''}" data-i="${i}" data-f="subPrice" style="color:#8a6d00"></td>
+      <td class="num"><input class="num" value="${q.qtyDelta??''}" data-i="${i}" data-f="qtyDelta"></td>
+      <td><select data-i="${i}" data-f="isNew"><option value="N" ${q.isNew!=='Y'?'selected':''}>N</option><option value="Y" ${q.isNew==='Y'?'selected':''}>Y</option></select></td>
+      <td><input value="${esc(q.newCode)}" data-i="${i}" data-f="newCode" placeholder="ND-01"></td>
+      <td class="num" title="${missing?'도급단가 마스터에 항목 없음':''}">${dog!==null?fmt(dog):(missing?'<span class="check-bad">미매칭</span>':'-')}</td>
+      <td class="num"><b>${fmt(applied)}</b></td>
+      <td class="num">${fmt(amt)}</td>
+      <td><button class="btn-del" onclick="delRow('qty',${i})">삭제</button></td>`;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll('input,select').forEach(el=>{
+    el.addEventListener('input',()=>{
+      const i=+el.dataset.i,f=el.dataset.f;
+      state.qty[i][f]=(['qtyBase','subPrice','qtyDelta'].includes(f))?n(el.value):el.value;
+      save(); renderQty(); generateAll(true);
+    });
+  });
+}
+function addQty(){
+  state.qty.push({no:state.reasons[0]?.no||'CH-01',item:'',spec:'',unit:'',
+    qtyBase:0,subPrice:0,qtyDelta:0,isNew:'N',newCode:''});
+  save(); renderQty(); generateAll(true);
+}
+
+/* 도급단가 조회: 항목명+규격 정확매칭 → 항목명만 매칭 → null */
+function findContractUnit(item,spec){
+  if(!item) return null;
+  const exact=state.contracts.find(c=>c.item===item && c.spec===spec && n(c.unitPrice)>0);
+  if(exact) return n(exact.unitPrice);
+  const byItem=state.contracts.filter(c=>c.item===item && n(c.unitPrice)>0);
+  if(byItem.length===1) return n(byItem[0].unitPrice);
+  return null;
+}
+/* 적용단가: 신규=2007환산, 일반=도급계약단가 */
+function calcAppliedUnit(q){
+  if(q.isNew==='Y'){
+    const nd=state.news.find(x=>x.code===q.newCode);
+    if(nd){
+      const tot=n(nd.mat)+n(nd.lab)+n(nd.exp);
+      const f=n(state.basic.idxFactor)||1;
+      return Math.round(tot/f);
+    }
+    return 0;
+  }
+  const dog=findContractUnit(q.item,q.spec);
+  return dog===null?0:dog;
+}
+
+/* ===================== ⑤ 신규단가 ===================== */
+function renderNew(){
+  const tb=document.querySelector('#tbl-new tbody'); tb.innerHTML='';
+  state.news.forEach((d,i)=>{
+    const tot=n(d.mat)+n(d.lab)+n(d.exp);
+    const conv=Math.round(tot/(n(state.basic.idxFactor)||1));
+    const tr=document.createElement('tr');
+    tr.innerHTML=`
+      <td><input value="${esc(d.code)}" data-i="${i}" data-f="code"></td>
+      <td><input value="${esc(d.item)}" data-i="${i}" data-f="item"></td>
+      <td><input value="${esc(d.spec)}" data-i="${i}" data-f="spec"></td>
+      <td><input value="${esc(d.unit)}" data-i="${i}" data-f="unit"></td>
+      <td class="num"><input class="num" value="${d.mat??''}" data-i="${i}" data-f="mat"></td>
+      <td class="num"><input class="num" value="${d.lab??''}" data-i="${i}" data-f="lab"></td>
+      <td class="num"><input class="num" value="${d.exp??''}" data-i="${i}" data-f="exp"></td>
+      <td class="num">${fmt(tot)}</td>
+      <td class="num"><b>${fmt(conv)}</b></td>
+      <td><button class="btn-del" onclick="delRow('news',${i})">삭제</button></td>`;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll('input').forEach(el=>{
+    el.addEventListener('input',()=>{
+      const i=+el.dataset.i,f=el.dataset.f;
+      state.news[i][f]=(['mat','lab','exp'].includes(f))?n(el.value):el.value;
+      save(); renderNew(); renderQty(); generateAll(true);
+    });
+  });
+}
+function addNew(){
+  state.news.push({code:'ND-'+String(state.news.length+1).padStart(2,'0'),item:'',spec:'',unit:'',mat:0,lab:0,exp:0});
+  save(); renderNew(); generateAll(true);
+}
+
+/* ===================== 공통 ===================== */
+function delRow(key,i){
+  state[key].splice(i,1); save();
+  renderContract(); renderReason(); renderQty(); renderNew(); generateAll(true);
+}
+
+/* ===================== 계산 엔진 ===================== */
+function buildCompare(){
+  return state.qty.map(q=>{
+    const r=state.reasons.find(x=>x.no===q.no)||{};
+    const qtyBase=n(q.qtyBase), qtyDelta=n(q.qtyDelta);
+    const dog=findContractUnit(q.item,q.spec);
+    const dogUnit = dog===null?0:dog;
+    const applied=calcAppliedUnit(q);
+    const amtBase=Math.round(qtyBase*dogUnit);
+    const amtDelta=Math.round(qtyDelta*applied);
+    const qtyAfter=qtyBase+qtyDelta;
+    const unitAfter=applied;
+    const amtAfter=Math.round(qtyAfter*unitAfter);
+
+    // 재료/노무/경비 분해
+    let mat=0,lab=0,exp=0;
+    if(q.isNew==='Y'){
+      const nd=state.news.find(x=>x.code===q.newCode);
+      if(nd){
+        const f=n(state.basic.idxFactor)||1;
+        mat=Math.round(qtyDelta*(n(nd.mat)/f));
+        lab=Math.round(qtyDelta*(n(nd.lab)/f));
+        exp=Math.round(qtyDelta*(n(nd.exp)/f));
+      }
+    } else { mat=amtDelta; }
+
+    return {
+      no:q.no, work:r.work||'', item:q.item, spec:q.spec, unit:q.unit,
+      qtyBase, dogUnit, amtBase,
+      qtyDelta, subPrice:n(q.subPrice), applied, amtDelta,
+      qtyAfter, unitAfter, amtAfter,
+      mat,lab,exp, isNew:q.isNew, missing:(q.isNew!=='Y'&&dog===null)
+    };
+  });
+}
+
+/* ===================== ⑥ 증감대비표 ===================== */
+function renderCompare(){
+  const rows=buildCompare();
+  let sumBase=0,sumDelta=0,sumAfter=0, miss=0;
+  const body=rows.map(r=>{
+    sumBase+=r.amtBase; sumDelta+=r.amtDelta; sumAfter+=r.amtAfter;
+    if(r.missing) miss++;
+    return `<tr ${r.missing?'style="background:#fbe9eb"':''}>
+      <td>${esc(r.no)}</td><td class="left">${esc(r.work)}</td><td class="left">${esc(r.item)}</td>
+      <td>${esc(r.spec)}</td><td>${esc(r.unit)}</td>
+      <td class="num">${fmt(r.qtyBase)}</td><td class="num">${fmt(r.dogUnit)}</td><td class="num">${fmt(r.amtBase)}</td>
+      <td class="num">${fmt(r.qtyDelta)}</td>
+      <td class="num">${fmt(r.applied)}</td><td class="num">${fmt(r.amtDelta)}</td>
+      <td class="num">${fmt(r.qtyAfter)}</td><td class="num">${fmt(r.unitAfter)}</td><td class="num">${fmt(r.amtAfter)}</td>
+    </tr>`;
+  }).join('');
+  const check=Math.round(sumBase+sumDelta)===Math.round(sumAfter);
+  document.getElementById('compareWrap').innerHTML=`
+    <table>
+      <thead>
+        <tr>
+          <th rowspan="2">변경번호</th><th rowspan="2">공종(중)</th><th rowspan="2">항목명</th><th rowspan="2">규격</th><th rowspan="2">단위</th>
+          <th colspan="3">당초(도급계약)</th><th colspan="3">증감</th><th colspan="3">변경후</th>
+        </tr>
+        <tr><th>수량</th><th>단가</th><th>금액</th><th>수량</th><th>단가</th><th>금액</th><th>수량</th><th>단가</th><th>금액</th></tr>
+      </thead>
+      <tbody>${body||'<tr><td colspan="14">데이터 없음</td></tr>'}
+        <tr class="total-row"><td colspan="5">합계</td><td></td><td></td><td class="num">${fmt(sumBase)}</td><td></td><td></td><td class="num">${fmt(sumDelta)}</td><td></td><td></td><td class="num">${fmt(sumAfter)}</td></tr>
+      </tbody>
+    </table>
+    <div style="margin-top:10px;font-weight:700;">
+      검증: ${check?'<span class="check-ok">OK</span>':'<span class="check-bad">불일치</span>'}
+      ${miss>0?` &nbsp;|&nbsp; <span class="check-bad">도급단가 미매칭 ${miss}건 — ②마스터 확인</span>`:''}
+    </div>`;
+}
+
+/* ===================== ⑦ 요약 ===================== */
+function renderSummary(){
+  const rows=buildCompare();
+  const map=new Map();
+  rows.forEach(r=>{
+    const k=r.work||'(공종미지정)';
+    if(!map.has(k))map.set(k,{mat:0,lab:0,exp:0,amt:0});
+    const o=map.get(k);o.mat+=r.mat;o.lab+=r.lab;o.exp+=r.exp;o.amt+=r.amtDelta;
+  });
+  let body='',t={mat:0,lab:0,exp:0,amt:0};
+  map.forEach((o,k)=>{
+    t.mat+=o.mat;t.lab+=o.lab;t.exp+=o.exp;t.amt+=o.amt;
+    body+=`<tr><td class="left">${esc(k)}</td><td class="num">${fmt(o.mat)}</td><td class="num">${fmt(o.lab)}</td><td class="num">${fmt(o.exp)}</td><td class="num"><b>${fmt(o.amt)}</b></td></tr>`;
+  });
+  document.getElementById('summaryWrap').innerHTML=`
+    <table>
+      <thead><tr><th>공종(중)</th><th>증감 재료비</th><th>증감 노무비</th><th>증감 경비</th><th>증감 합계</th></tr></thead>
+      <tbody>${body||'<tr><td colspan="5">데이터 없음</td></tr>'}
+        <tr class="total-row"><td>합계</td><td class="num">${fmt(t.mat)}</td><td class="num">${fmt(t.lab)}</td><td class="num">${fmt(t.exp)}</td><td class="num">${fmt(t.amt)}</td></tr>
+      </tbody>
+    </table>`;
+}
+
+/* ===================== ⑧ 출력물 ===================== */
+function renderPrint(){
+  const rows=buildCompare();
+  // 사유서
+  const reasonHtml=state.reasons.map(r=>`
+    <table style="margin-bottom:10px">
+      <tr><th style="width:90px">변경번호</th><td>${esc(r.no)}</td><th style="width:90px">공종</th><td>${esc(r.work)}</td></tr>
+      <tr><th>항목명</th><td>${esc(r.item)}</td><th>유형</th><td>${esc(r.type)}</td></tr>
+      <tr><th>변경 전</th><td>${esc(r.before)}</td><th>변경 후</th><td>${esc(r.after)}</td></tr>
+      <tr><th>사유</th><td colspan="3" class="left">${esc(r.why)}</td></tr>
+      <tr><th>근거</th><td colspan="3" class="left">${esc(r.ref)}</td></tr>
+    </table>`).join('');
+
+  // 대비표
+  const cmp=rows.map(r=>`
+    <tr>
+      <td>${esc(r.no)}</td><td class="left">${esc(r.work)}</td><td class="left">${esc(r.item)}</td><td>${esc(r.spec)}</td><td>${esc(r.unit)}</td>
+      <td class="num">${fmt(r.qtyBase)}</td><td class="num">${fmt(r.dogUnit)}</td><td class="num">${fmt(r.amtBase)}</td>
+      <td class="num">${fmt(r.qtyDelta)}</td><td class="num">${fmt(r.applied)}</td><td class="num">${fmt(r.amtDelta)}</td>
+      <td class="num">${fmt(r.qtyAfter)}</td><td class="num">${fmt(r.unitAfter)}</td><td class="num">${fmt(r.amtAfter)}</td>
+    </tr>`).join('');
+
+  // 신규단가
+  const news=state.news.map(d=>{
+    const tot=n(d.mat)+n(d.lab)+n(d.exp);
+    const conv=Math.round(tot/(n(state.basic.idxFactor)||1));
+    return `<tr><td>${esc(d.code)}</td><td>${esc(d.item)}</td><td>${esc(d.spec)}</td><td>${esc(d.unit)}</td>
+      <td class="num">${fmt(d.mat)}</td><td class="num">${fmt(d.lab)}</td><td class="num">${fmt(d.exp)}</td>
+      <td class="num">${fmt(tot)}</td><td class="num">${fmt(conv)}</td></tr>`;
+  }).join('');
+
+  document.getElementById('printWrap').innerHTML=`
+    <div class="print-page">
+      <div class="doc-title">실 정 보 고 서</div>
+      <div class="doc-sub">${esc(state.basic.pname)} ${esc(state.basic.pkg)} · ${esc(state.basic.round)}</div>
+      <table style="margin-bottom:10px">
+        <tr><th style="width:100px">하도급사</th><td>${esc(state.basic.subName)}</td><th style="width:100px">기준일</th><td>${esc(state.basic.baseDate)}</td></tr>
+        <tr><th>작성자</th><td>${esc(state.basic.author)}</td><th>검토자</th><td>${esc(state.basic.reviewer)}</td></tr>
+        <tr><th>개요</th><td colspan="3" class="left">${esc(state.basic.overview)}</td></tr>
+      </table>
+      ${reasonHtml}
+    </div>
+
+    <div class="print-page" style="page-break-before:always">
+      <div class="doc-title">공 사 비 증 감 대 비 표</div>
+      <div class="doc-sub">수량: 하도급 자료 / 단가: 도급계약단가 적용</div>
+      <table>
+        <thead>
+          <tr>
+            <th rowspan="2">변경번호</th><th rowspan="2">공종(중)</th><th rowspan="2">항목명</th><th rowspan="2">규격</th><th rowspan="2">단위</th>
+            <th colspan="3">당초(도급계약)</th><th colspan="3">증감</th><th colspan="3">변경후</th>
+          </tr>
+          <tr><th>수량</th><th>단가</th><th>금액</th><th>수량</th><th>단가</th><th>금액</th><th>수량</th><th>단가</th><th>금액</th></tr>
+        </thead>
+        <tbody>${cmp||'<tr><td colspan="14">데이터 없음</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    <div class="print-page" style="page-break-before:always">
+      <div class="doc-title">신 규 단 가 목 록</div>
+      <div class="doc-sub">현단가 → ${esc(state.basic.idxBaseYear)}년 환산 (지수 ${esc(state.basic.idxFactor)})</div>
+      <table>
+        <thead><tr><th>코드</th><th>항목명</th><th>규격</th><th>단위</th><th>재료비(현)</th><th>노무비(현)</th><th>경비(현)</th><th>합계(현)</th><th>환산단가</th></tr></thead>
+        <tbody>${news||'<tr><td colspan="9">데이터 없음</td></tr>'}</tbody>
+      </table>
+    </div>`;
+}
+
+/* ===================== 액션 ===================== */
+let currentTab='tab-basic';
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    document.getElementById(t.dataset.tab).classList.add('active');
+    currentTab=t.dataset.tab;
+  });
+});
+function generateAll(silent){
+  renderCompare(); renderSummary(); renderPrint();
+  if(!silent) document.getElementById('saveState').textContent='● 생성완료 '+new Date().toLocaleTimeString('ko-KR');
+  save();
+}
+function printCurrent(){
+  const el=document.getElementById(currentTab);
+  el.classList.add('print-target');
+  window.print();
+  el.classList.remove('print-target');
+}
+function printAll(){
+  ['tab-basic','tab-reason','tab-qty','tab-new','tab-compare','tab-summary','tab-print'].forEach(id=>document.getElementById(id).classList.add('print-target'));
+  window.print();
+  ['tab-basic','tab-reason','tab-qty','tab-new','tab-compare','tab-summary','tab-print'].forEach(id=>document.getElementById(id).classList.remove('print-target'));
+}
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='실정보고_데이터_'+new Date().toISOString().slice(0,10)+'.json';
+  a.click();
+}
+function importJSON(e){
+  const f=e.target.files[0]; if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    try{
+      state=Object.assign(state,JSON.parse(rd.result));
+      bindBasic(); renderContract(); renderReason(); renderQty(); renderNew(); generateAll(true);
+    }catch(err){alert('파일 오류');}
+  };
+  rd.readAsText(f);
+}
+
+load();
+</script>
+</body>
+</html>
